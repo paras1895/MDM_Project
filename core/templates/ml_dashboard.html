@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Machine learning{% endblock %}
+{% block page_title %}Machine learning monitoring{% endblock %}
+{% block page_subtitle %}Isolation Forest anomaly detection, model status and evaluation{% endblock %}
+
+{% block topbar_actions %}
+  {% if is_admin %}
+  <form action="{% url 'ml_train' %}" method="post" class="m-0">
+    {% csrf_token %}
+    <button class="btn btn-sm btn-green" type="submit">
+      <i class="bi bi-arrow-repeat"></i> Train / retrain model
+    </button>
+  </form>
+  <form action="{% url 'ml_score' %}" method="post" class="m-0">
+    {% csrf_token %}
+    <button class="btn btn-sm btn-outline-navy" type="submit">
+      <i class="bi bi-cpu"></i> Score transactions
+    </button>
+  </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if not metadata %}
+<div class="alert-banner danger">
+  <i class="bi bi-exclamation-triangle"></i>
+  No trained model is available. The rule engine still works; an administrator can train the model
+  with <code>python manage.py train_anomaly_model</code> or the button above.
+</div>
+{% endif %}
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Model status</div>
+    <div class="stat-value" style="font-size:1.2rem">
+      {% if model_available %}Ready{% else %}Not trained{% endif %}
+    </div>
+    <div class="stat-note">{{ last_trained }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Model version</div>
+    <div class="stat-value" style="font-size:1rem;word-break:break-all">{{ metadata.model_version|default:"—" }}</div>
+    <div class="stat-note">Scikit-learn {{ metadata.scikit_learn_version|default:"—" }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Training samples</div>
+    <div class="stat-value">{{ metadata.training_samples|default:"—"|intcomma }}</div>
+    <div class="stat-note">Baseline normal transactions (70% period)</div>
+  </div>
+  <div class="stat-card accent">
+    <div class="stat-label">Anomaly threshold</div>
+    <div class="stat-value" style="font-size:1.15rem">{{ metadata.selected_threshold|floatformat:6|default:"—" }}</div>
+    <div class="stat-note">99th percentile of validation normal scores</div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2>Evaluation metrics</h2>
+          <p class="card-subtitle">Chronological held-out test period, using synthetic ground-truth labels for evaluation only</p>
+        </div>
+      </div>
+      {% if metrics %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Metric</th><th>Validation</th><th>Test</th></tr></thead>
+          <tbody>
+            {% with v=metrics.validation t=metrics.test %}
+            <tr><td>Precision</td><td>{{ v.precision|floatformat:4 }}</td><td>{{ t.precision|floatformat:4 }}</td></tr>
+            <tr><td>Recall</td><td>{{ v.recall|floatformat:4 }}</td><td>{{ t.recall|floatformat:4 }}</td></tr>
+            <tr><td>F1 score</td><td>{{ v.f1_score|floatformat:4 }}</td><td>{{ t.f1_score|floatformat:4 }}</td></tr>
+            <tr><td>False-positive rate</td><td>{{ v.false_positive_rate|floatformat:4 }}</td><td>{{ t.false_positive_rate|floatformat:4 }}</td></tr>
+            <tr><td>Average precision (PR-AUC)</td><td>{{ v.average_precision_pr_auc|default:"—" }}</td><td>{{ t.average_precision_pr_auc|default:"—" }}</td></tr>
+            <tr>
+              <td>Confusion matrix (TN / FP / FN / TP)</td>
+              <td colspan="2" class="mono">
+                {{ t.confusion_matrix.tn }} / {{ t.confusion_matrix.fp }} / {{ t.confusion_matrix.fn }} / {{ t.confusion_matrix.tp }}
+              </td>
+            </tr>
+            {% endwith %}
+          </tbody>
+        </table>
+      </div>
+      <p class="chart-legend-note">
+        The anomaly score is not a probability of fraud. The threshold targets a 1% false-positive rate
+        on normal validation observations.
+      </p>
+      {% else %}
+        <div class="empty-state">Metrics appear after the first training run.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2>Features and training baseline</h2>
+          <p class="card-subtitle">Feature values are compared with this baseline in ML alert explanations</p>
+        </div>
+      </div>
+      {% if feature_rows %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead>
+            <tr><th>Feature</th><th>Description</th><th>Median</th><th>p95</th><th>p99</th></tr>
+          </thead>
+          <tbody>
+            {% for row in feature_rows %}
+            <tr>
+              <td class="mono">{{ row.name }}</td>
+              <td class="text-muted-sm">{{ row.description }}</td>
+              <td>{{ row.baseline.median|floatformat:2 }}</td>
+              <td>{{ row.baseline.p95|floatformat:2 }}</td>
+              <td>{{ row.baseline.p99|floatformat:2 }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="chart-legend-note">
+        Feature comparisons describe how unusual a value is relative to the training data. No causal
+        attribution method (such as SHAP) is implemented in this prototype.
+      </p>
+      {% else %}
+        <div class="empty-state">No model metadata available.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2>Recent machine-learning alerts</h2></div>
+      {% if ml_alerts %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Alert</th><th>Score</th><th>Severity</th><th>Status</th><th>Created</th></tr></thead>
+          <tbody>
+            {% for alert in ml_alerts %}
+            <tr>
+              <td><a href="{% url 'alert_detail' alert.pk %}">{{ alert.title }}</a></td>
+              <td class="mono">{{ alert.anomaly_score|floatformat:4 }}</td>
+              <td><span class="badge-soft {{ alert.severity|severity_class }}">{{ alert.get_severity_display }}</span></td>
+              <td><span class="badge-soft {{ alert.status|status_class }}">{{ alert.get_status_display }}</span></td>
+              <td class="text-muted-sm">{{ alert.created_at|date:"d M Y, H:i" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No machine-learning alerts yet. Run monitoring or score transactions.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card-payguard">
+      <div class="card-head"><h2>Model runs</h2></div>
+      {% if runs %}
+        {% for run in runs %}
+        <div class="mb-3">
+          <div class="d-flex justify-content-between">
+            <strong style="font-size:.85rem">{{ run.model_version }}</strong>
+            {% if run.is_active %}<span class="badge-soft badge-verified">Active</span>{% endif %}
+          </div>
+          <div class="text-muted-sm">
+            {{ run.trained_at|date:"d M Y, H:i" }} · {{ run.training_samples|intcomma }} samples ·
+            threshold {{ run.threshold|floatformat:6 }}
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state">No training runs recorded.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2>Methodology notes</h2></div>
+      <ul class="text-muted-sm mb-0">
+        <li>Algorithm: <code>IsolationForest(n_estimators=200, contamination="auto", random_state=42)</code>.</li>
+        <li>Trained on baseline normal transactions from the earliest 70% of the simulation window.</li>
+        <li>Scenario labels, identifiers, KYC status and rule outcomes are excluded from the feature matrix.</li>
+        <li>Threshold selected on normal validation observations only; the test period is untouched until evaluation.</li>
+        <li>Missing first-transaction gaps are imputed with the training median.</li>
+      </ul>
+    </div>
+
+    {% if metadata_json %}
+    <div class="card-payguard">
+      <div class="card-head"><h2>Model metadata</h2></div>
+      <details>
+        <summary class="text-muted-sm">Show stored metadata JSON</summary>
+        <pre class="json-block mt-2">{{ metadata_json }}</pre>
+      </details>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

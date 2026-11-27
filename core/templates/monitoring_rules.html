@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load payguard_tags %}
+
+{% block title %}Monitoring rules{% endblock %}
+{% block page_title %}Monitoring rules{% endblock %}
+{% block page_subtitle %}Configurable detection logic applied to successful transactions{% endblock %}
+
+{% block content %}
+<div class="alert-banner">
+  <i class="bi bi-info-circle"></i>
+  These thresholds are <strong>project configuration values</strong> chosen for this academic prototype.
+  They are not universal RBI-prescribed limits, and a triggered rule is an indication for review — not
+  a finding of fraud. Rule changes are recorded in the audit history.
+</div>
+
+<div class="row g-4">
+  {% for card in rule_cards %}
+  <div class="col-lg-6">
+    <div class="card-payguard h-100">
+      <div class="card-head">
+        <div>
+          <h2>{{ card.rule.code }} · {{ card.rule.name }}</h2>
+          <p class="card-subtitle">Version {{ card.rule.version }} · updated {{ card.rule.updated_at|date:"d M Y, H:i" }}</p>
+        </div>
+        {% if card.rule.is_enabled %}
+          <span class="badge-soft badge-verified">Enabled</span>
+        {% else %}
+          <span class="badge-soft badge-low">Disabled</span>
+        {% endif %}
+      </div>
+      <p class="text-muted-sm">{{ card.rule.description }}</p>
+
+      {% if is_admin %}
+      <form method="post" action="{% url 'rule_edit' card.rule.code %}">
+        {% csrf_token %}
+        <div class="form-check form-switch mb-3">
+          {{ card.form.is_enabled }}
+          <label class="form-check-label" for="{{ card.form.is_enabled.id_for_label }}">Rule enabled</label>
+        </div>
+        <div class="row g-2">
+          {% for field in card.form %}
+            {% if field.name != 'is_enabled' and field.name != 'note' %}
+            <div class="col-md-6">
+              <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="text-danger text-muted-sm">{{ field.errors|join:" " }}</div>{% endif %}
+            </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="mt-3">
+          <label class="form-label" for="{{ card.form.note.id_for_label }}">Reason for change (audit note)</label>
+          {{ card.form.note }}
+        </div>
+        <button class="btn btn-navy btn-sm mt-3" type="submit">
+          <i class="bi bi-save"></i> Save configuration
+        </button>
+      </form>
+      {% else %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Configuration</th><th>Value</th></tr></thead>
+          <tbody>
+            {% for key, value in card.rule.config.items %}
+            <tr><td>{{ key|pretty_label }}</td><td class="mono">{{ value|pretty_value }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="text-muted-sm mb-0">Only administrators can change rule configuration.</p>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card-payguard mt-2">
+  <div class="card-head"><h2>How the rules are evaluated</h2></div>
+  <ul class="text-muted-sm mb-0">
+    <li>Only transactions with status <strong>SUCCESS</strong> contribute to any rule.</li>
+    <li>All time windows are rolling windows measured from exact transaction timestamps, not calendar days.</li>
+    <li>R2 uses <code>count &gt; 10</code> by default (the written specification); the comparison can be switched to <code>&gt;=</code> in the stored configuration.</li>
+    <li>R3 matches each qualifying incoming credit with the outgoing debits of the same account in the following 30 minutes and requires a cumulative 80% movement.</li>
+    <li>R4 counts distinct customers per device in a rolling 24-hour window; a shared device alone is not suspicious.</li>
+    <li>Alerts carry a deterministic dedupe key, so re-running monitoring does not duplicate existing alerts.</li>
+  </ul>
+</div>
+{% endblock %}

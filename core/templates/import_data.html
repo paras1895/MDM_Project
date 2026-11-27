@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load humanize %}
+
+{% block title %}Data import{% endblock %}
+{% block page_title %}Data import{% endblock %}
+{% block page_subtitle %}Upload customers, accounts and transactions with row-level validation{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card-payguard">
+      <div class="card-head"><h2>Upload a CSV file</h2></div>
+      <form method="post" enctype="multipart/form-data" class="mb-3">
+        {% csrf_token %}
+        <div class="mb-3">
+          <label class="form-label" for="{{ form.kind.id_for_label }}">Dataset type</label>
+          {{ form.kind }}
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="{{ form.file.id_for_label }}">CSV file (max 10 MB)</label>
+          {{ form.file }}
+        </div>
+        <button class="btn btn-navy" type="submit"><i class="bi bi-upload"></i> Validate and import</button>
+      </form>
+      <p class="text-muted-sm mb-0">
+        Upload customers first, then accounts, then transactions. Existing identifiers are skipped, so
+        re-uploading the same file is safe. Valid rows are committed in one database transaction.
+      </p>
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2>CSV templates</h2></div>
+      <ul class="list-unstyled mb-0">
+        {% for template in templates %}
+        <li class="mb-2">
+          <a href="{% url 'download_template' template.kind %}">
+            <i class="bi bi-filetype-csv"></i> {{ template.label }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="text-muted-sm mt-3 mb-0">
+        Timestamps must be ISO 8601 with an offset, for example
+        <code>2026-09-05T10:15:00+05:30</code>.
+      </p>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    {% if result %}
+    <div class="card-payguard">
+      <div class="card-head">
+        <h2>Import result — {{ result.file_name }}</h2>
+        {% if result.fatal_error %}
+          <span class="badge-soft badge-high">Failed</span>
+        {% elif result.rejected_rows %}
+          <span class="badge-soft badge-medium">Partially imported</span>
+        {% else %}
+          <span class="badge-soft badge-verified">Completed</span>
+        {% endif %}
+      </div>
+      <div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="stat-card"><div class="stat-label">Rows</div><div class="stat-value">{{ result.total_rows|intcomma }}</div></div>
+        <div class="stat-card"><div class="stat-label">Imported</div><div class="stat-value">{{ result.imported_rows|intcomma }}</div></div>
+        <div class="stat-card"><div class="stat-label">Rejected</div><div class="stat-value">{{ result.rejected_rows|intcomma }}</div></div>
+        <div class="stat-card"><div class="stat-label">Duplicates</div><div class="stat-value">{{ result.duplicate_rows|intcomma }}</div></div>
+      </div>
+      {% if result.errors %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Row</th><th>Message</th></tr></thead>
+          <tbody>
+            {% for error in result.errors %}
+            <tr><td>{{ error.row }}</td><td class="text-danger">{{ error.message }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if result.fatal_error %}
+        <div class="alert-banner danger mt-3">{{ result.fatal_error }}</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="card-payguard">
+      <div class="card-head"><h2>Recent imports</h2></div>
+      {% if batches %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead>
+            <tr><th>When</th><th>Type</th><th>File</th><th>Total</th><th>Imported</th><th>Rejected</th><th>Duplicates</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for batch in batches %}
+            <tr>
+              <td class="text-muted-sm">{{ batch.created_at|date:"d M Y, H:i" }}</td>
+              <td>{{ batch.get_kind_display }}</td>
+              <td class="text-muted-sm">{{ batch.file_name }}</td>
+              <td>{{ batch.total_rows }}</td>
+              <td>{{ batch.imported_rows }}</td>
+              <td>{{ batch.rejected_rows }}</td>
+              <td>{{ batch.duplicate_rows }}</td>
+              <td>{{ batch.get_status_display }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No imports recorded yet.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}{{ customer.customer_id }}{% endblock %}
+{% block page_title %}{{ customer.customer_name }}{% endblock %}
+{% block page_subtitle %}Customer {{ customer.customer_id }} · KYC, accounts, transactions and alerts{% endblock %}
+
+{% block topbar_actions %}
+  <a class="btn btn-sm btn-outline-navy" href="{% url 'transactions' %}?customer={{ customer.customer_id }}">
+    <i class="bi bi-arrow-left-right"></i> Transactions
+  </a>
+{% endblock %}
+
+{% block content %}
+{% if customer.has_verification_gap %}
+<div class="alert-banner">
+  <i class="bi bi-shield-exclamation"></i>
+  KYC status is <strong>{{ customer.get_kyc_status_display|upper }}</strong>. Transactions by this customer
+  are flagged by rule R1 until the verification is completed.
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card-payguard">
+      <div class="card-head"><h2>Customer profile</h2></div>
+      <dl class="kv-list">
+        <dt>Customer ID</dt><dd class="mono">{{ customer.customer_id }}</dd>
+        <dt>Name</dt><dd>{{ customer.customer_name }}</dd>
+        <dt>Age</dt><dd>{{ customer.age|default:"—" }}</dd>
+        <dt>Email</dt><dd>{{ customer.email|default:"—" }}</dd>
+        <dt>Customer since</dt><dd>{{ customer.customer_since|date:"d M Y"|default:"—" }}</dd>
+        <dt>KYC status</dt>
+        <dd><span class="badge-soft {{ customer.kyc_status|kyc_class }}">{{ customer.get_kyc_status_display }}</span></dd>
+        <dt>KYC last verified</dt><dd>{{ customer.kyc_last_verified|date:"d M Y"|default:"Never" }}</dd>
+        <dt>Risk score</dt><dd>{{ customer.customer_risk_score }} / 100 ({{ customer.risk_band }})</dd>
+      </dl>
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <h2>Accounts</h2>
+        <span class="text-muted-sm">{{ accounts|length }} account{{ accounts|length|pluralize }}</span>
+      </div>
+      {% if accounts %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Risk</th><th>Currency</th></tr></thead>
+          <tbody>
+            {% for account in accounts %}
+            <tr>
+              <td class="mono">{{ account.account_id }}</td>
+              <td>{{ account.get_account_type_display }}</td>
+              <td>{{ account.get_account_status_display }}</td>
+              <td>{{ account.account_risk_score }}</td>
+              <td>{{ account.currency }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No accounts linked to this customer.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2>Related alerts</h2>
+          <p class="card-subtitle">Alerts referencing this customer</p>
+        </div>
+      </div>
+      {% if alerts %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Alert</th><th>Rule</th><th>Severity</th><th>Status</th><th>Created</th></tr></thead>
+          <tbody>
+            {% for alert in alerts %}
+            <tr>
+              <td><a href="{% url 'alert_detail' alert.pk %}">{{ alert.title }}</a></td>
+              <td>{% if alert.rule %}{{ alert.rule.code }}{% else %}ML{% endif %}</td>
+              <td><span class="badge-soft {{ alert.severity|severity_class }}">{{ alert.get_severity_display }}</span></td>
+              <td><span class="badge-soft {{ alert.status|status_class }}">{{ alert.get_status_display }}</span></td>
+              <td class="text-muted-sm">{{ alert.created_at|date:"d M Y" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No alerts for this customer.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2>Recent transactions</h2>
+          <p class="card-subtitle">
+            {{ transaction_count|intcomma }} transactions · total value ₹{{ total_amount|floatformat:2|intcomma }}
+          </p>
+        </div>
+      </div>
+      {% if transactions %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead>
+            <tr><th>Transaction</th><th>Timestamp</th><th>Type</th><th>Direction</th><th>Amount</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for txn in transactions %}
+            <tr>
+              <td class="mono">{{ txn.transaction_id }}</td>
+              <td class="text-muted-sm">{{ txn.transaction_timestamp|date:"d M Y, H:i:s" }}</td>
+              <td>{{ txn.transaction_type }}</td>
+              <td>{{ txn.get_transaction_direction_display }}</td>
+              <td class="amount">₹{{ txn.amount|floatformat:2|intcomma }}</td>
+              <td>
+                {{ txn.get_transaction_status_display }}
+                {% if txn.is_anomalous %}<span class="badge-soft badge-medium">ML</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No transactions recorded for this customer.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

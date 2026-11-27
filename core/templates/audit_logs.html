@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Audit history{% endblock %}
+{% block page_title %}Audit history{% endblock %}
+{% block page_subtitle %}Append-only record of user and system activity{% endblock %}
+
+{% block content %}
+<div class="alert-banner">
+  <i class="bi bi-lock"></i>
+  Audit records are append-only. They cannot be edited or deleted through the application.
+</div>
+
+<div class="card-payguard">
+  <form method="get" class="filter-grid">
+    <div>
+      <label class="form-label">Action contains</label>
+      <input type="text" name="action" value="{{ filters.action }}" class="form-control" placeholder="ALERT_CLOSED">
+    </div>
+    <div>
+      <label class="form-label">Entity type</label>
+      <select name="entity_type" class="form-select">
+        <option value="">All entities</option>
+        {% for entity in entity_types %}
+          {% if entity %}
+          <option value="{{ entity }}" {% if filters.entity_type == entity %}selected{% endif %}>{{ entity }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label">User</label>
+      <select name="user" class="form-select">
+        <option value="">All users</option>
+        {% for entry in users %}
+          <option value="{{ entry.pk }}" {% if filters.user == entry.pk|stringformat:"s" %}selected{% endif %}>{{ entry.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label">From date</label>
+      <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control">
+    </div>
+    <div>
+      <label class="form-label">To date</label>
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control">
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-navy" type="submit"><i class="bi bi-search"></i> Filter</button>
+      <a class="btn btn-outline-secondary" href="{% url 'audit_logs' %}">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Audit entries</h2>
+      <p class="card-subtitle">{{ total|intcomma }} entr{{ total|pluralize:"y,ies" }} matching the filters</p>
+    </div>
+  </div>
+  {% if page_obj.object_list %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead>
+        <tr><th>Timestamp</th><th>User</th><th>Action</th><th>Entity</th><th>Details</th><th>IP</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in page_obj.object_list %}
+        <tr>
+          <td class="text-muted-sm">{{ entry.created_at|date:"d M Y, H:i:s" }}</td>
+          <td>{{ entry.user.username|default:"system" }}</td>
+          <td><span class="badge-soft badge-rule">{{ entry.action|pretty_label }}</span></td>
+          <td class="text-muted-sm">{{ entry.entity_type }}{% if entry.entity_id %} · {{ entry.entity_id }}{% endif %}</td>
+          <td class="text-muted-sm" style="max-width:420px">{{ entry.details|pretty_value }}</td>
+          <td class="text-muted-sm">{{ entry.ip_address|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state">No audit entries match the filters.</div>
+  {% endif %}
+</div>
+{% endblock %}

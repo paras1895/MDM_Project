@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Transactions{% endblock %}
+{% block page_title %}Transactions{% endblock %}
+{% block page_subtitle %}Search and filter stored transaction records{% endblock %}
+
+{% block content %}
+<div class="card-payguard">
+  <form method="get" class="filter-grid">
+    <div>
+      <label class="form-label">Transaction, customer or device</label>
+      <input type="text" name="q" value="{{ filters.q }}" class="form-control" placeholder="Search">
+    </div>
+    <div>
+      <label class="form-label">Customer ID</label>
+      <input type="text" name="customer" value="{{ filters.customer }}" class="form-control" placeholder="C001">
+    </div>
+    <div>
+      <label class="form-label">Account ID</label>
+      <input type="text" name="account" value="{{ filters.account }}" class="form-control" placeholder="A1001">
+    </div>
+    <div>
+      <label class="form-label">Direction</label>
+      <select name="direction" class="form-select">
+        <option value="">All directions</option>
+        {% for value, label in direction_choices %}
+          <option value="{{ value }}" {% if filters.direction == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Status</label>
+      <select name="status" class="form-select">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}
+          <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Anomaly</label>
+      <select name="anomalous" class="form-select">
+        <option value="">All transactions</option>
+        <option value="yes" {% if filters.anomalous == 'yes' %}selected{% endif %}>ML flagged only</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Min amount</label>
+      <input type="number" step="0.01" name="min_amount" value="{{ filters.min_amount }}" class="form-control">
+    </div>
+    <div>
+      <label class="form-label">Max amount</label>
+      <input type="number" step="0.01" name="max_amount" value="{{ filters.max_amount }}" class="form-control">
+    </div>
+    <div>
+      <label class="form-label">From date</label>
+      <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control">
+    </div>
+    <div>
+      <label class="form-label">To date</label>
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control">
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-navy" type="submit"><i class="bi bi-search"></i> Filter</button>
+      <a class="btn btn-outline-secondary" href="{% url 'transactions' %}">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Transaction records</h2>
+      <p class="card-subtitle">
+        {{ summary_count|intcomma }} matching transaction{{ summary_count|pluralize }} ·
+        total value ₹{{ summary_total|floatformat:2|intcomma }}
+      </p>
+    </div>
+  </div>
+  {% if page_obj.object_list %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead>
+        <tr>
+          <th>Transaction ID</th><th>Customer</th><th>Account</th><th>Timestamp</th>
+          <th>Direction</th><th>Type</th><th>Amount</th><th>Device</th><th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for txn in page_obj.object_list %}
+        <tr>
+          <td class="mono">{{ txn.transaction_id }}</td>
+          <td><a href="{% url 'customer_detail' txn.customer_id %}">{{ txn.customer_id }}</a></td>
+          <td class="mono">{{ txn.account_id }}</td>
+          <td class="text-muted-sm">{{ txn.transaction_timestamp|date:"d M Y, H:i:s" }}</td>
+          <td>{{ txn.get_transaction_direction_display }}</td>
+          <td>{{ txn.transaction_type }}</td>
+          <td class="amount">₹{{ txn.amount|floatformat:2|intcomma }}</td>
+          <td class="mono">{{ txn.device_id|default:"—" }}</td>
+          <td>
+            {{ txn.get_transaction_status_display }}
+            {% if txn.is_anomalous %}<span class="badge-soft badge-medium" title="Isolation Forest anomaly">ML</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state">No transactions match the filters.</div>
+  {% endif %}
+</div>
+{% endblock %}

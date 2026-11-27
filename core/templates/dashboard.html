@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Compliance dashboard{% endblock %}
+{% block page_subtitle %}Live view of customers, transactions and investigation workload{% endblock %}
+
+{% block topbar_actions %}
+  {% if user_is_admin %}
+  <form action="{% url 'monitoring_run' %}" method="post" class="m-0">
+    {% csrf_token %}
+    <button class="btn btn-sm btn-green" type="submit">
+      <i class="bi bi-play-circle"></i> Run monitoring
+    </button>
+  </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Customers</div>
+    <div class="stat-value">{{ stats.customers|intcomma }}</div>
+    <div class="stat-note">KYC profiles under monitoring</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Bank accounts</div>
+    <div class="stat-value">{{ stats.accounts|intcomma }}</div>
+    <div class="stat-note">Accounts linked to customers</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Transactions</div>
+    <div class="stat-value">{{ stats.transactions|intcomma }}</div>
+    <div class="stat-note">{{ stats.flagged_transactions }} flagged by the model</div>
+  </div>
+  <div class="stat-card accent">
+    <div class="stat-label">Total alerts</div>
+    <div class="stat-value">{{ stats.alerts|intcomma }}</div>
+    <div class="stat-note">{{ stats.ml_alerts }} from Isolation Forest</div>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Pending investigations</div>
+    <div class="stat-value">{{ stats.pending|intcomma }}</div>
+    <div class="stat-note">Open alerts requiring review</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Closed investigations</div>
+    <div class="stat-value">{{ stats.closed|intcomma }}</div>
+    <div class="stat-note">Cases with a recorded decision</div>
+  </div>
+  <div class="stat-card alert-accent">
+    <div class="stat-label">High priority alerts</div>
+    <div class="stat-value">{{ stats.high_priority|intcomma }}</div>
+    <div class="stat-note">Open high-severity alerts</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Escalated</div>
+    <div class="stat-value">{{ stats.escalated|intcomma }}</div>
+    <div class="stat-note">Awaiting senior review</div>
+  </div>
+</div>
+
+<div class="chart-grid">
+  <div class="card-payguard">
+    <div class="card-head">
+      <div>
+        <h2>Alerts and transaction activity</h2>
+        <p class="card-subtitle">Last 14 days, from stored records</p>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="trendChart"></canvas></div>
+  </div>
+  <div class="card-payguard">
+    <div class="card-head">
+      <div>
+        <h2>Alerts by monitoring rule</h2>
+        <p class="card-subtitle">Rule-based and machine-learning alerts</p>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="ruleChart"></canvas></div>
+    <p class="chart-legend-note">ML = Isolation Forest anomaly alerts.</p>
+  </div>
+</div>
+
+<div class="chart-grid">
+  <div class="card-payguard">
+    <div class="card-head"><h2>Investigation status</h2></div>
+    <div class="chart-box small"><canvas id="statusChart"></canvas></div>
+  </div>
+  <div class="card-payguard">
+    <div class="card-head">
+      <h2>Recent activity</h2>
+      <a class="btn btn-sm btn-outline-navy" href="{% url 'audit_logs' %}">Audit history</a>
+    </div>
+    {% if recent_activity %}
+      <ul class="timeline">
+        {% for entry in recent_activity %}
+          <li>
+            <div><strong>{{ entry.action|pretty_label }}</strong>
+              {% if entry.entity_type %}<span class="text-muted-sm">· {{ entry.entity_type }} {{ entry.entity_id }}</span>{% endif %}
+            </div>
+            <div class="tl-meta">{{ entry.created_at|date:"d M Y, H:i" }} · {{ entry.user.username|default:"system" }}</div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state">No audit activity yet.</div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Recent alerts</h2>
+      <p class="card-subtitle">Newest detections across all rules and the anomaly model</p>
+    </div>
+    <a class="btn btn-sm btn-outline-navy" href="{% url 'alerts' %}">View all alerts</a>
+  </div>
+  {% if recent_alerts %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead>
+        <tr>
+          <th>Alert</th><th>Source</th><th>Customer</th><th>Severity</th><th>Status</th>
+          <th>Assigned</th><th>Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for alert in recent_alerts %}
+        <tr>
+          <td><a href="{% url 'alert_detail' alert.pk %}">{{ alert.title }}</a></td>
+          <td>
+            {% if alert.rule %}
+              <span class="badge-soft badge-rule">{{ alert.rule.code }}</span>
+            {% else %}
+              <span class="badge-soft badge-ml">ML</span>
+            {% endif %}
+          </td>
+          <td>{% if alert.customer %}{{ alert.customer.customer_id }}{% else %}—{% endif %}</td>
+          <td><span class="badge-soft {{ alert.severity|severity_class }}">{{ alert.get_severity_display }}</span></td>
+          <td><span class="badge-soft {{ alert.status|status_class }}">{{ alert.get_status_display }}</span></td>
+          <td>{{ alert.assigned_to.username|default:"Unassigned" }}</td>
+          <td class="text-muted-sm">{{ alert.created_at|date:"d M Y, H:i" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">
+      No alerts yet. An administrator can run monitoring from this page after loading transactions.
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ chart_data|json_script:"dashboard-data" }}
+<script>
+  (function () {
+    const data = JSON.parse(document.getElementById("dashboard-data").textContent);
+    const navy = "#243B63";
+    const green = "#A3CF72";
+    const grid = "#eef1f5";
+
+    Chart.defaults.font.family = '"Segoe UI", system-ui, sans-serif';
+    Chart.defaults.font.size = 11;
+    Chart.defaults.color = "#667085";
+
+    new Chart(document.getElementById("trendChart"), {
+      type: "line",
+      data: {
+        labels: data.trend.labels,
+        datasets: [
+          {
+            label: "Alerts",
+            data: data.trend.alerts,
+            borderColor: "#e07a5f",
+            backgroundColor: "rgba(224,122,95,.12)",
+            fill: true,
+            tension: .35,
+            pointRadius: 2,
+            yAxisID: "y",
+          },
+          {
+            label: "Transactions",
+            data: data.trend.transactions,
+            borderColor: navy,
+            backgroundColor: "rgba(36,59,99,.06)",
+            fill: false,
+            tension: .35,
+            pointRadius: 2,
+            yAxisID: "y1",
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, grid: { color: grid }, ticks: { precision: 0 }, title: { display: true, text: "Alerts" } },
+          y1: { beginAtZero: true, position: "right", grid: { display: false }, title: { display: true, text: "Transactions" } },
+        },
+      },
+    });
+
+    new Chart(document.getElementById("ruleChart"), {
+      type: "bar",
+      data: {
+        labels: data.rules.labels,
+        datasets: [{
+          label: "Alerts",
+          data: data.rules.values,
+          backgroundColor: [navy, "#3f5d8c", green, "#7fa94f", "#c9b46b"],
+          borderRadius: 6,
+          maxBarThickness: 34,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false } },
+          y: { beginAtZero: true, grid: { color: grid }, ticks: { precision: 0 } },
+        },
+      },
+    });
+
+    new Chart(document.getElementById("statusChart"), {
+      type: "doughnut",
+      data: {
+        labels: data.status.labels,
+        datasets: [{
+          data: data.status.values,
+          backgroundColor: ["#4a6fa5", "#e0a64b", "#d9776a", "#8fbf62"],
+          borderWidth: 0,
+          hoverOffset: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "62%",
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } } },
+      },
+    });
+  })();
+</script>
+{% endblock %}

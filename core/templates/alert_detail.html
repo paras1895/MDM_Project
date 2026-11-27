@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Alert #{{ alert.pk }}{% endblock %}
+{% block page_title %}Alert investigation{% endblock %}
+{% block page_subtitle %}Alert #{{ alert.pk }} · evidence, context and investigator actions{% endblock %}
+
+{% block topbar_actions %}
+  <a class="btn btn-sm btn-outline-navy" href="{% url 'alerts' %}"><i class="bi bi-arrow-left"></i> All alerts</a>
+{% endblock %}
+
+{% block content %}
+<div class="card-payguard">
+  <div class="d-flex flex-wrap justify-content-between gap-3">
+    <div>
+      <h2 class="mb-1" style="color:var(--navy)">{{ alert.title }}</h2>
+      <div class="text-muted-sm">
+        Created {{ alert.created_at|date:"d M Y, H:i" }}
+        {% if alert.rule %} · Rule {{ alert.rule.code }} (v{{ alert.rule_version }}){% else %} · Isolation Forest{% endif %}
+        {% if alert.assigned_to %} · Assigned to {{ alert.assigned_to.username }}{% endif %}
+      </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-start">
+      <span class="badge-soft {{ alert.severity|severity_class }}">{{ alert.get_severity_display }} severity</span>
+      <span class="badge-soft {{ alert.status|status_class }}">{{ alert.get_status_display }}</span>
+      {% if alert.source == 'ML' %}
+        <span class="badge-soft badge-ml">Machine learning</span>
+      {% else %}
+        <span class="badge-soft badge-rule">Rule-based</span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-info-circle"></i> Why this alert was raised</h2></div>
+      <p style="font-size:.9rem">{{ alert.explanation }}</p>
+      <div class="section-divider"></div>
+      <dl class="kv-list">
+        <dt>Detection source</dt><dd>{{ alert.get_source_display }}</dd>
+        <dt>Triggered rule</dt>
+        <dd>{% if alert.rule %}{{ alert.rule.code }} — {{ alert.rule.name }}{% else %}Isolation Forest model{% endif %}</dd>
+        <dt>Rule version</dt><dd>{{ alert.rule_version|default:"—" }}</dd>
+        <dt>Customer</dt>
+        <dd>
+          {% if alert.customer %}
+            <a href="{% url 'customer_detail' alert.customer.customer_id %}">{{ alert.customer.customer_id }} — {{ alert.customer.customer_name }}</a>
+          {% else %}—{% endif %}
+        </dd>
+        <dt>Account</dt><dd class="mono">{{ alert.account_id|default:"—" }}</dd>
+        <dt>Device</dt><dd class="mono">{{ alert.device_id|default:"—" }}</dd>
+        <dt>Decision</dt><dd>{{ alert.decision|default:"No decision recorded yet." }}</dd>
+      </dl>
+    </div>
+
+    {% if alert.threshold_snapshot %}
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-sliders"></i> Configured thresholds</h2></div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Threshold</th><th>Value</th></tr></thead>
+          <tbody>
+            {% for key, value in alert.threshold_snapshot.items %}
+            <tr>
+              <td>{{ key|pretty_label }}</td>
+              <td class="mono">{{ value|pretty_value }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="chart-legend-note">Thresholds are configurable project values, not universal regulatory limits.</p>
+    </div>
+    {% endif %}
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2><i class="bi bi-receipt"></i> Supporting transactions</h2>
+          <p class="card-subtitle">{{ supporting_transactions|length }} transaction{{ supporting_transactions|length|pluralize }} linked as evidence</p>
+        </div>
+      </div>
+      {% if supporting_transactions %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead>
+            <tr><th>Transaction</th><th>Timestamp</th><th>Account</th><th>Direction</th><th>Type</th><th>Amount</th><th>Device</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for txn in supporting_transactions %}
+            <tr {% if primary and txn.transaction_id == primary.transaction_id %}style="background:#f7faf2"{% endif %}>
+              <td class="mono">
+                {{ txn.transaction_id }}
+                {% if primary and txn.transaction_id == primary.transaction_id %}<span class="badge-soft badge-verified">Primary</span>{% endif %}
+              </td>
+              <td class="text-muted-sm">{{ txn.transaction_timestamp|date:"d M Y, H:i:s" }}</td>
+              <td class="mono">{{ txn.account_id }}</td>
+              <td>{{ txn.get_transaction_direction_display }}</td>
+              <td>{{ txn.transaction_type }}</td>
+              <td class="amount">₹{{ txn.amount|floatformat:2|intcomma }}</td>
+              <td class="mono">{{ txn.device_id|default:"—" }}</td>
+              <td>{{ txn.get_transaction_status_display }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No transactions linked to this alert.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2><i class="bi bi-clock-history"></i> Evidence details</h2>
+          <p class="card-subtitle">Stored at detection time</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Field</th><th>Value</th></tr></thead>
+          <tbody>
+            {% for key, value in alert.evidence.items %}
+            <tr>
+              <td>{{ key|pretty_label }}</td>
+              <td>{{ value|pretty_value }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if feature_explanations %}
+    <div class="card-payguard">
+      <div class="card-head">
+        <h2><i class="bi bi-cpu"></i> Machine-learning feature comparison</h2>
+      </div>
+      <p class="text-muted-sm">
+        Each feature of this transaction is compared with the training baseline. These comparisons are
+        descriptive and are <strong>not</strong> a causal explanation of the anomaly.
+      </p>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead>
+            <tr><th>Feature</th><th>Value</th><th>Baseline median</th><th>Baseline p95</th><th>Baseline p99</th><th>Comparison</th></tr>
+          </thead>
+          <tbody>
+            {% for item in feature_explanations %}
+            <tr>
+              <td class="mono">{{ item.feature }}</td>
+              <td>{{ item.value|pretty_value }}</td>
+              <td>{{ item.baseline_median|pretty_value }}</td>
+              <td>{{ item.baseline_p95|pretty_value }}</td>
+              <td>{{ item.baseline_p99|pretty_value }}</td>
+              <td>{{ item.comparison }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2><i class="bi bi-diagram-3"></i> Transaction context</h2>
+          <p class="card-subtitle">Other transactions by this customer within one hour of the primary transaction</p>
+        </div>
+      </div>
+      {% if history_near %}
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Transaction</th><th>Timestamp</th><th>Direction</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for txn in history_near %}
+            <tr>
+              <td class="mono">{{ txn.transaction_id }}</td>
+              <td class="text-muted-sm">{{ txn.transaction_timestamp|date:"d M Y, H:i:s" }}</td>
+              <td>{{ txn.get_transaction_direction_display }}</td>
+              <td>{{ txn.transaction_type }}</td>
+              <td class="amount">₹{{ txn.amount|floatformat:2|intcomma }}</td>
+              <td>{{ txn.get_transaction_status_display }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty-state">No other transactions by this customer in the surrounding hour.</div>
+      {% endif %}
+    </div>
+
+    {% if device_customers %}
+    <div class="card-payguard">
+      <div class="card-head">
+        <div>
+          <h2><i class="bi bi-phone"></i> Customers linked to device {{ alert.device_id }}</h2>
+          <p class="card-subtitle">A shared device is context, not proof of wrongdoing.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Customer</th><th>Name</th><th>KYC status</th><th>Transactions on device</th></tr></thead>
+          <tbody>
+            {% for row in device_customers %}
+            <tr>
+              <td><a href="{% url 'customer_detail' row.customer_id %}">{{ row.customer_id }}</a></td>
+              <td>{{ row.customer__customer_name }}</td>
+              <td>{{ row.customer__kyc_status }}</td>
+              <td>{{ row.count }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-person"></i> Customer</h2></div>
+      {% if customer %}
+        <dl class="kv-list">
+          <dt>Customer ID</dt><dd class="mono">{{ customer.customer_id }}</dd>
+          <dt>Name</dt><dd>{{ customer.customer_name }}</dd>
+          <dt>KYC status</dt>
+          <dd><span class="badge-soft {{ customer.kyc_status|kyc_class }}">{{ customer.get_kyc_status_display }}</span></dd>
+          <dt>KYC verified</dt><dd>{{ customer.kyc_last_verified|date:"d M Y"|default:"Never" }}</dd>
+          <dt>Risk score</dt><dd>{{ customer.customer_risk_score }} / 100</dd>
+        </dl>
+        <a class="btn btn-sm btn-outline-navy w-100 mt-3" href="{% url 'customer_detail' customer.customer_id %}">Open customer profile</a>
+      {% else %}
+        <div class="empty-state">No customer linked to this alert.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-journal-text"></i> Investigation</h2></div>
+      {% if can_investigate and alert.status != 'CLOSED' %}
+        <form method="post" action="{% url 'alert_action' alert.pk %}">
+          {% csrf_token %}
+          <div class="mb-2">
+            <label class="form-label" for="id_action">Action</label>
+            {{ form.action }}
+          </div>
+          <div class="mb-2" id="notes-group">
+            <label class="form-label" for="id_notes">Note / findings</label>
+            {{ form.notes }}
+          </div>
+          <div class="mb-2" id="assignee-group">
+            <label class="form-label" for="id_assignee">Assign to</label>
+            {{ form.assignee }}
+          </div>
+          <div class="mb-2" id="status-group">
+            <label class="form-label" for="id_status">New status</label>
+            {{ form.status }}
+            <div class="text-muted-sm mt-1">
+              Allowed from {{ alert.get_status_display|lower }}:
+              {% for status in allowed_transitions %}{{ status|pretty_label }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %}
+            </div>
+          </div>
+          <div class="mb-2" id="decision-group">
+            <label class="form-label" for="id_decision">Decision (required to close)</label>
+            {{ form.decision }}
+          </div>
+          <button class="btn btn-navy w-100 mt-2" type="submit">
+            <i class="bi bi-check2-circle"></i> Record action
+          </button>
+        </form>
+      {% elif can_investigate and alert.status == 'CLOSED' %}
+        <div class="alert-banner" style="margin-bottom:12px">
+          This case is closed. You can still add an investigation note.
+        </div>
+        <form method="post" action="{% url 'alert_action' alert.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="note">
+          <div class="mb-2">
+            <label class="form-label" for="id_notes">Additional note</label>
+            {{ form.notes }}
+          </div>
+          <button class="btn btn-outline-navy w-100" type="submit">Add note</button>
+        </form>
+      {% else %}
+        <p class="text-muted-sm mb-0">
+          Auditors have read-only access. Investigation actions are restricted to compliance officers
+          and administrators.
+        </p>
+      {% endif %}
+      {% if alert.decision %}
+      <div class="section-divider"></div>
+      <div class="text-muted-sm">Recorded decision</div>
+      <div>{{ alert.decision }}</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-clock"></i> Case timeline</h2></div>
+      {% if events %}
+      <ul class="timeline">
+        {% for event in events %}
+        <li>
+          <div><strong>{{ event.get_action_display }}</strong>
+            {% if event.from_status and event.to_status and event.from_status != event.to_status %}
+              <span class="text-muted-sm">({{ event.from_status|pretty_label }} → {{ event.to_status|pretty_label }})</span>
+            {% endif %}
+          </div>
+          <div class="tl-meta">{{ event.created_at|date:"d M Y, H:i" }} · {{ event.user.username|default:"system" }}</div>
+          {% if event.notes %}<div class="mt-1" style="font-size:.83rem">{{ event.notes|linebreaksbr }}</div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+        <div class="empty-state">No investigation activity yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="card-payguard">
+      <div class="card-head"><h2><i class="bi bi-link-45deg"></i> Related alerts</h2></div>
+      {% if related_alerts %}
+        <ul class="list-unstyled mb-0">
+          {% for related in related_alerts %}
+          <li class="mb-2">
+            <a href="{% url 'alert_detail' related.pk %}">{{ related.title }}</a>
+            <div class="text-muted-sm">
+              <span class="badge-soft {{ related.status|status_class }}">{{ related.get_status_display }}</span>
+              · {{ related.created_at|date:"d M Y" }}
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="empty-state">No other alerts for this customer.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

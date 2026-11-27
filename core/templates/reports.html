@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% load payguard_tags %}
+
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block page_subtitle %}Monitoring outcomes, investigation workload and model performance{% endblock %}
+
+{% block content %}
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Report extracts</h2>
+      <p class="card-subtitle">CSV exports are generated from the live database</p>
+    </div>
+    <div class="export-row">
+      <a class="btn btn-sm btn-outline-navy" href="{% url 'report_export' 'alerts' %}">
+        <i class="bi bi-download"></i> Alerts CSV
+      </a>
+      <a class="btn btn-sm btn-outline-navy" href="{% url 'report_export' 'summary' %}">
+        <i class="bi bi-download"></i> Summary CSV
+      </a>
+      <a class="btn btn-sm btn-outline-navy" href="{% url 'report_export' 'transactions' %}">
+        <i class="bi bi-download"></i> Flagged transactions CSV
+      </a>
+    </div>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-label">Transactions monitored</div>
+    <div class="stat-value">{{ transactions_monitored|intcomma }}</div>
+    <div class="stat-note">{{ transactions_total|intcomma }} stored in total</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total alerts</div>
+    <div class="stat-value">{{ alerts_total|intcomma }}</div>
+    <div class="stat-note">{{ ml_alerts }} from Isolation Forest</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Pending investigations</div>
+    <div class="stat-value">{{ pending|intcomma }}</div>
+    <div class="stat-note">{{ decisions_recorded }} decisions recorded</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Investigation events</div>
+    <div class="stat-value">{{ investigation_events|intcomma }}</div>
+    <div class="stat-note">Notes, assignments and status changes</div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card-payguard h-100">
+      <div class="card-head"><h2>Alerts by rule</h2></div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Rule</th><th>Alerts</th></tr></thead>
+          <tbody>
+            {% for code, count in rule_counts.items %}
+            <tr><td>{{ code }}</td><td>{{ count|intcomma }}</td></tr>
+            {% empty %}
+            <tr><td colspan="2" class="text-muted-sm">No alerts recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-payguard h-100">
+      <div class="card-head"><h2>Alerts by severity</h2></div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Severity</th><th>Alerts</th></tr></thead>
+          <tbody>
+            {% for severity, count in severity_counts.items %}
+            <tr><td>{{ severity|pretty_label }}</td><td>{{ count|intcomma }}</td></tr>
+            {% empty %}
+            <tr><td colspan="2" class="text-muted-sm">No alerts recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-payguard h-100">
+      <div class="card-head"><h2>Case status</h2></div>
+      <div class="table-wrap">
+        <table class="table-payguard">
+          <thead><tr><th>Status</th><th>Alerts</th></tr></thead>
+          <tbody>
+            {% for status, count in status_counts.items %}
+            <tr><td>{{ status|pretty_label }}</td><td>{{ count|intcomma }}</td></tr>
+            {% empty %}
+            <tr><td colspan="2" class="text-muted-sm">No alerts recorded.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Investigation outcomes</h2>
+      <p class="card-subtitle">Closed cases with a recorded decision, plus open workload</p>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead><tr><th>Outcome</th><th>Count</th></tr></thead>
+      <tbody>
+        <tr><td>Closed cases</td><td>{{ closed|intcomma }}</td></tr>
+        <tr><td>Escalated cases</td><td>{{ escalated|intcomma }}</td></tr>
+        <tr><td>Pending investigations</td><td>{{ pending|intcomma }}</td></tr>
+        <tr><td>Decisions recorded</td><td>{{ decisions_recorded|intcomma }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Model performance</h2>
+      <p class="card-subtitle">{{ model_version }}</p>
+    </div>
+    <a class="btn btn-sm btn-outline-navy" href="{% url 'ml_dashboard' %}">Machine-learning page</a>
+  </div>
+  {% if model_metrics.test %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead><tr><th>Metric</th><th>Validation</th><th>Test</th></tr></thead>
+      <tbody>
+        <tr><td>Precision</td><td>{{ model_metrics.validation.precision|floatformat:4 }}</td><td>{{ model_metrics.test.precision|floatformat:4 }}</td></tr>
+        <tr><td>Recall</td><td>{{ model_metrics.validation.recall|floatformat:4 }}</td><td>{{ model_metrics.test.recall|floatformat:4 }}</td></tr>
+        <tr><td>F1 score</td><td>{{ model_metrics.validation.f1_score|floatformat:4 }}</td><td>{{ model_metrics.test.f1_score|floatformat:4 }}</td></tr>
+        <tr><td>False-positive rate</td><td>{{ model_metrics.validation.false_positive_rate|floatformat:4 }}</td><td>{{ model_metrics.test.false_positive_rate|floatformat:4 }}</td></tr>
+        <tr><td>Average precision</td><td>{{ model_metrics.validation.average_precision_pr_auc|default:"—" }}</td><td>{{ model_metrics.test.average_precision_pr_auc|default:"—" }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">No model has been trained yet.</div>
+  {% endif %}
+</div>
+
+<div class="card-payguard">
+  <div class="card-head"><h2>Alerts per day (last 30 days)</h2></div>
+  {% if daily_alerts %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead><tr><th>Date</th><th>Alerts</th></tr></thead>
+      <tbody>
+        {% for row in daily_alerts %}
+        <tr><td>{{ row.day }}</td><td>{{ row.count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">No alerts in the last 30 days.</div>
+  {% endif %}
+</div>
+{% endblock %}

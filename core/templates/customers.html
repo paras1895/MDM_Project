@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load payguard_tags %}
+
+{% block title %}Customers{% endblock %}
+{% block page_title %}Customer management{% endblock %}
+{% block page_subtitle %}KYC status, risk scores and linked accounts{% endblock %}
+
+{% block topbar_actions %}
+  {% if user_is_admin %}
+  <a href="{% url 'customer_create' %}" class="btn btn-sm btn-green">
+    <i class="bi bi-person-plus"></i> Add customer
+  </a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="card-payguard">
+  <form method="get" class="filter-grid">
+    <div>
+      <label class="form-label">Customer ID, name or email</label>
+      <input type="text" name="q" value="{{ q }}" class="form-control" placeholder="Search customers">
+    </div>
+    <div>
+      <label class="form-label">KYC status</label>
+      <select name="kyc" class="form-select">
+        <option value="">All KYC statuses</option>
+        {% for value, label in kyc_choices %}
+          <option value="{{ value }}" {% if kyc == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Risk band</label>
+      <select name="risk" class="form-select">
+        <option value="">All risk bands</option>
+        <option value="low" {% if risk == 'low' %}selected{% endif %}>Low (0-39)</option>
+        <option value="medium" {% if risk == 'medium' %}selected{% endif %}>Medium (40-69)</option>
+        <option value="high" {% if risk == 'high' %}selected{% endif %}>High (70-100)</option>
+      </select>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-navy" type="submit"><i class="bi bi-search"></i> Filter</button>
+      <a class="btn btn-outline-secondary" href="{% url 'customers' %}">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card-payguard">
+  <div class="card-head">
+    <div>
+      <h2>Customers</h2>
+      <p class="card-subtitle">{{ total }} customer{{ total|pluralize }} matching the filters</p>
+    </div>
+  </div>
+  {% if page_obj.object_list %}
+  <div class="table-wrap">
+    <table class="table-payguard">
+      <thead>
+        <tr>
+          <th>Customer ID</th><th>Name</th><th>KYC status</th><th>Risk score</th>
+          <th>Accounts</th><th>Alerts</th><th>Customer since</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for customer in page_obj.object_list %}
+        <tr>
+          <td class="mono">{{ customer.customer_id }}</td>
+          <td>{{ customer.customer_name }}</td>
+          <td><span class="badge-soft {{ customer.kyc_status|kyc_class }}">{{ customer.get_kyc_status_display }}</span></td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="progress" style="width:64px;height:6px;background:#eef1f5">
+                <div class="progress-bar" style="width:{{ customer.customer_risk_score }}%;background:{% if customer.customer_risk_score >= 70 %}#b42318{% elif customer.customer_risk_score >= 40 %}#b54708{% else %}#6f9a45{% endif %}"></div>
+              </div>
+              <span class="text-muted-sm">{{ customer.customer_risk_score }}</span>
+            </div>
+          </td>
+          <td>{{ customer.accounts_count }}</td>
+          <td>{{ customer.alerts_count }}</td>
+          <td class="text-muted-sm">{{ customer.customer_since|date:"d M Y"|default:"—" }}</td>
+          <td><a class="btn btn-sm btn-outline-navy" href="{% url 'customer_detail' customer.customer_id %}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state">No customers match the filters.</div>
+  {% endif %}
+</div>
+{% endblock %}
