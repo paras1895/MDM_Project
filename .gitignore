@@ -47,7 +47,6 @@ ml/artifacts/*.json
 reports/*.json
 reports/*.txt
 reports/*.csv
-reports/
 
 # ---------------------------------------------------------------------------
 # Editor / OS clutter
